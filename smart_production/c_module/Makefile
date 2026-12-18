@@ -13,6 +13,7 @@ $(TARGET): $(SRC)
 	@echo "Build OK -> ./$(TARGET)"
 
 run: $(TARGET)
+	mkdir -p ../data
 	./$(TARGET) 3000 ../data/sensor_data.csv
 
 clean:
