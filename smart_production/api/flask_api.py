@@ -10,6 +10,8 @@
 
 import sys, os
 from math import isfinite
+
+FLOAT32_MAX = float.fromhex("0x1.fffffep127")
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "ml"))
 
 from flask import Flask, request, jsonify
@@ -58,10 +60,18 @@ def predict():
         if any(isinstance(data[k], bool) for k in REQUIRED):
             raise ValueError
         readings = {k: float(data[k]) for k in REQUIRED}
-        if not all(isfinite(value) for value in readings.values()):
+        if not all(isfinite(value) and abs(value) <= FLOAT32_MAX for value in readings.values()):
             raise ValueError
-    except (TypeError, ValueError, OverflowError):
-        return jsonify({"error": "Sensor readings must be finite numbers"}), 400
+        if readings["cycle_time_s"] <= 0:
+            raise ValueError
+        derived = (
+            readings["temperature_c"] / (readings["pressure_bar"] + 1e-6),
+            readings["output_rate_uph"] / (readings["cycle_time_s"] + 1e-6),
+        )
+        if not all(isfinite(value) and abs(value) <= FLOAT32_MAX for value in derived):
+            raise ValueError
+    except (TypeError, ValueError, ArithmeticError):
+        return jsonify({"error": "Sensor readings and derived features must be finite and representable; cycle time must be positive"}), 400
 
     try:
         result = predict_live(readings)
