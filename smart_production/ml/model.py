@@ -7,6 +7,7 @@ from sklearn.preprocessing import StandardScaler
 from sklearn.pipeline import Pipeline
 from sklearn.metrics import classification_report, f1_score, roc_auc_score
 from data_loader import load_data, get_xy, engineer_features, FEATURE_COLS, TARGET_COL
+from validation import build_features, ReadingValidationError, FLOAT32_MAX
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 MODEL_PATH = PROJECT_ROOT / "models" / "fault_model.pkl"
@@ -26,25 +27,23 @@ def load_model():
     raise FileNotFoundError("No model found. Run: python ml/model_xgb.py --model rf --csv data/sensor_data.csv")
 
 def predict_live(readings: dict) -> dict:
+    r = build_features(readings)
+    X = np.array([[r[c] for c in FEATURE_COLS]], dtype=np.float32)
     pipe = load_model()
-    r = readings.copy()
-    aliases = {
-        "temperature_c": "temperature",
-        "pressure_bar": "pressure",
-        "cycle_time_s": "operating_time",
-        "output_rate_uph": "output_rate",
-    }
-    for source, target in aliases.items():
-        if target not in r and source in r:
-            r[target] = r[source]
-    missing = [c for c in ("temperature", "pressure", "operating_time", "output_rate") if c not in r]
-    if missing:
-        raise ValueError(f"Missing model inputs: {missing}")
-    r.setdefault("temp_press_ratio", r["temperature"] / (r["pressure"] + 1e-6))
-    r.setdefault("efficiency",       r["output_rate"] / (r["operating_time"] + 1e-6))
-    r.setdefault("temp_zscore", 0.0)
-    X    = np.array([[r[c] for c in FEATURE_COLS]], dtype=np.float32)
-    prob = float(pipe.predict_proba(X)[0][1])
+    if isinstance(pipe, Pipeline) and len(pipe.steps) > 1:
+        # Models trained by model.py/model_xgb.py use a StandardScaler followed
+        # by an estimator. Check transformed values before float32 conversion
+        # inside the estimator; a finite raw reading can still overflow there.
+        with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
+            transformed = pipe[:-1].transform(X)
+        if not np.all(np.isfinite(transformed)) or np.any(np.abs(transformed) > FLOAT32_MAX):
+            raise ReadingValidationError("Features overflow after model preprocessing")
+        probabilities = pipe[-1].predict_proba(transformed)
+    else:
+        probabilities = pipe.predict_proba(X)
+    prob = float(probabilities[0][1])
+    if not np.isfinite(prob) or not 0 <= prob <= 1:
+        raise RuntimeError("Model returned invalid fault probability")
     rule = r["temperature"] > 110 or r["pressure"] < 2.0 or r["output_rate"] < 40
     if rule and prob < 0.5: prob = max(prob, 0.65)
     pred = int(prob >= 0.5)

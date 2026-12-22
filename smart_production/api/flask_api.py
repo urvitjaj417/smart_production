@@ -13,14 +13,9 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "ml"))
 
 from flask import Flask, request, jsonify
 from model import predict_live, load_model
+from validation import ReadingValidationError, normalize_api_readings
 
 app = Flask(__name__)
-
-REQUIRED = [
-    "temperature_c", "vibration_mms", "pressure_bar",
-    "current_a", "cycle_time_s", "output_rate_uph",
-]
-
 
 @app.route("/", methods=["GET"])
 def index():
@@ -45,23 +40,19 @@ def health():
 
 @app.route("/predict", methods=["POST"])
 def predict():
-    data = request.get_json(silent=True)
-    if not data:
-        return jsonify({"error": "No JSON body provided"}), 400
-
-    missing = [f for f in REQUIRED if f not in data]
-    if missing:
-        return jsonify({"error": f"Missing fields: {missing}"}), 400
-
     try:
-        result = predict_live({k: float(data[k]) for k in REQUIRED})
+        readings = normalize_api_readings(request.get_json(silent=True))
+        result = predict_live(readings)
         return jsonify(result)
+    except ReadingValidationError as exc:
+        return jsonify({"error": str(exc)}), 400
     except FileNotFoundError as e:
         return jsonify({"error": str(e)}), 503
-    except Exception as e:
-        return jsonify({"error": str(e)}), 500
+    except Exception:
+        app.logger.exception("Prediction failed")
+        return jsonify({"error": "Prediction failed"}), 500
 
 
 if __name__ == "__main__":
     print("[flask_api] Running at http://localhost:5000")
-    app.run(debug=True, host="0.0.0.0", port=5000)
+    app.run(host="127.0.0.1", port=5000)
