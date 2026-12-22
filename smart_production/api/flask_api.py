@@ -9,21 +9,13 @@
 #          "current_a":13.0,"cycle_time_s":3.5,"output_rate_uph":100}'
 
 import sys, os
-from math import isfinite
-
-FLOAT32_MAX = float.fromhex("0x1.fffffep127")
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "ml"))
 
 from flask import Flask, request, jsonify
 from model import predict_live, load_model
+from validation import ReadingValidationError, normalize_api_readings
 
 app = Flask(__name__)
-
-REQUIRED = [
-    "temperature_c", "vibration_mms", "pressure_bar",
-    "current_a", "cycle_time_s", "output_rate_uph",
-]
-
 
 @app.route("/", methods=["GET"])
 def index():
@@ -48,34 +40,12 @@ def health():
 
 @app.route("/predict", methods=["POST"])
 def predict():
-    data = request.get_json(silent=True)
-    if not isinstance(data, dict) or not data:
-        return jsonify({"error": "No JSON body provided"}), 400
-
-    missing = [f for f in REQUIRED if f not in data]
-    if missing:
-        return jsonify({"error": f"Missing fields: {missing}"}), 400
-
     try:
-        if any(isinstance(data[k], bool) for k in REQUIRED):
-            raise ValueError
-        readings = {k: float(data[k]) for k in REQUIRED}
-        if not all(isfinite(value) and abs(value) <= FLOAT32_MAX for value in readings.values()):
-            raise ValueError
-        if readings["cycle_time_s"] <= 0:
-            raise ValueError
-        derived = (
-            readings["temperature_c"] / (readings["pressure_bar"] + 1e-6),
-            readings["output_rate_uph"] / (readings["cycle_time_s"] + 1e-6),
-        )
-        if not all(isfinite(value) and abs(value) <= FLOAT32_MAX for value in derived):
-            raise ValueError
-    except (TypeError, ValueError, ArithmeticError):
-        return jsonify({"error": "Sensor readings and derived features must be finite and representable; cycle time must be positive"}), 400
-
-    try:
+        readings = normalize_api_readings(request.get_json(silent=True))
         result = predict_live(readings)
         return jsonify(result)
+    except ReadingValidationError as exc:
+        return jsonify({"error": str(exc)}), 400
     except FileNotFoundError as e:
         return jsonify({"error": str(e)}), 503
     except Exception:

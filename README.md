@@ -94,7 +94,7 @@ curl -X POST http://localhost:5000/predict \
   -d '{"temperature_c":130,"vibration_mms":1.5,"pressure_bar":1.5,"current_a":13.0,"cycle_time_s":3.5,"output_rate_uph":35}'
 ```
 
-A high-risk response includes the predicted fault, probability, risk level, fault type, and recommended decision context.
+A high-risk response includes the predicted fault, probability, risk level and fault type. Invalid or oversized readings return a client error rather than actionable risk guidance.
 
 ### 6. Run the C sensor simulator
 
@@ -120,9 +120,14 @@ smart_production/
 └── README.md            Detailed implementation documentation
 ```
 
-## Validation
+## Validation and evidence
 
-The main branch has been checked for Python syntax, data generation, model training, live prediction, Flask API behavior, C simulator execution, C/Python schema compatibility, FastAPI import and training, frontend TypeScript/Vite compilation, HTML cockpit serving, and GitHub Actions path correctness.
+- **Simulation demo:** both generated datasets contain injected faults; demo model probabilities are not calibrated factory failure probabilities.
+- **Separate public measured-data study:** [hydraulic pump leakage benchmark](smart_production/docs/HYDRAULIC_BENCHMARK.md), using 2,205 test-rig cycles. This is current-cycle classification, not future fault prediction or validation of the live demo.
+- **Regression checks for Flask inference:** from the inner `smart_production` directory, run `python -m unittest discover -s tests -v` after installing requirements.
+- **Important API contract:** the six sensor fields are validated against a deliberately broad demo numeric envelope; the classifier uses temperature, pressure, time and output plus two derived ratios. Vibration and current are accepted but not model features. The legacy API maps `cycle_time_s` to `operating_time` without conversion; use one consistent source/training unit convention. See the inner README for details.
+
+The static HTML cockpit, Flask model and FastAPI/React foundation are distinct demo paths; regression tests here do not validate all three or an industrial deployment.
 
 This is an engineering demonstration and extensible foundation, not a certified production-control system. Real deployment should connect validated historical data and approved interfaces for MES, ERP, SCADA, PLC, maintenance, quality, calibration, and cybersecurity requirements.
 

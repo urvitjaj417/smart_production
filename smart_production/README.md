@@ -127,6 +127,18 @@ curl -X POST http://localhost:5000/predict \
        "current_a":13.0,"cycle_time_s":3.5,"output_rate_uph":100}'
 ```
 
+### API input contract and regression tests
+
+The JSON request must contain `temperature_c`, `vibration_mms`, `pressure_bar`, `current_a`, `cycle_time_s`, and `output_rate_uph`. Numeric strings remain compatible; missing, boolean, non-finite, physically invalid or oversized values return HTTP 400. A broad absolute magnitude ceiling of 1,000,000 excludes corrupted demo inputs; it is **not** an equipment operating or safety limit. The model validates the engineered inputs and preprocessing output; do not treat accepted data as in-distribution or safe for control decisions.
+
+The trained model uses temperature, pressure, time and output and two ratios; vibration/current are only contract-validated. The legacy JSON field `cycle_time_s` is mapped to the training column `operating_time` without conversion. Train on a dataset using matching units: C-generated cycles use seconds; the Python synthetic generator uses hours. The demo does not yet have unit-aware model artifacts. An untrained service returns HTTP 503 from /predict.
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+The tests fit a small real random forest pipeline in memory (no committed pickle or private dataset) and verify rejected inputs, overflow, and the Flask request contract.
+
 ---
 
 ## Dataset Columns
@@ -148,7 +160,9 @@ curl -X POST http://localhost:5000/predict \
 
 ---
 
-## ML Model Results
+## Illustrative simulated-data ML model results
+
+These are historical approximate scores on synthetic data, not the public measured hydraulic benchmark or a fresh reproducible run. Re-run the local training command to obtain scores for a generated dataset. See the [separate measured-data benchmark](docs/HYDRAULIC_BENCHMARK.md).
 
 | Model | F1 Score | ROC-AUC |
 |-------|----------|---------|
